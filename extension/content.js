@@ -5,7 +5,7 @@
 // means those details weren't needed -> their weights go down. "Edit" or
 // "Let Claude fix it" means they mattered -> their weights go up.
 (() => {
-  const { analyze, detectInsult, mentor, DEFAULT_WEIGHTS, DIMENSIONS } = window.ShrulikCore;
+  const { analyze, roast, detectInsult, mentor, DEFAULT_WEIGHTS, DIMENSIONS } = window.ShrulikCore;
   const LR = 0.15, W_MIN = 3, W_MAX = 40;
   let state = { weights: { ...DEFAULT_WEIGHTS }, history: [], enabled: true, threshold: 85, stats: { checks: 0, blocked: 0, sentAnyway: 0, fixed: 0, edited: 0, missing: {} } };
   let bypass = false;
@@ -66,9 +66,18 @@
 
   const esc = (x) => x.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 
+  function toast(rst) {
+    const el = document.createElement("div");
+    el.className = "shrulik-toast";
+    el.innerHTML = `<b>🧐 Shrulik:</b> ${esc(rst.roast)}<div class="shrulik-nits">✏️ ${rst.nitpicks.map((n) => esc(n.detail)).join(" · ")}</div>`;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 9000);
+    el.onclick = () => el.remove();
+  }
+
   function close() { panel?.remove(); panel = null; }
 
-  function show(original, a, comeback) {
+  function show(original, a, comeback, rst) {
     close();
     state.stats.blocked++; save();
     panel = document.createElement("div");
@@ -78,7 +87,8 @@
     panel.innerHTML = `
       <div class="shrulik-head"><span>🧐 Shrulik</span><button class="shrulik-x" title="Close">✕</button></div>
       <div class="shrulik-score"><b style="color:${color}">${a.score}/100</b> · ${a.verdict === "too_vague" ? "too vague" : "needs details"} · ${a.taskType.replace("_", " ")}</div>
-      <div class="shrulik-line${comeback ? " shrulik-comeback" : ""}">${comeback || mt.headline}</div>
+      <div class="shrulik-line${comeback ? " shrulik-comeback" : ""}">${comeback || (rst ? rst.roast : mt.headline)}</div>
+      ${rst && rst.nitpicks.length ? `<div class="shrulik-nits">✏️ ${rst.nitpicks.map((n) => esc(n.detail)).join(" · ")}</div>` : ""}
       ${mt.praise ? `<div class="shrulik-praise">👏 ${mt.praise}</div>` : ""}
       ${mt.memory ? `<div class="shrulik-memory">🧠 ${esc(mt.memory)}</div>` : ""}
       ${a.missing.length ? `<div class="shrulik-sub">Be more specific about:</div>` : ""}
@@ -116,9 +126,14 @@
     for (const m of a.missing) state.stats.missing[m.dim] = (state.stats.missing[m.dim] || 0) + 1;
     save();
     const insult = detectInsult(t);
-    if (a.score >= state.threshold && !insult.insulted) { remember(t, a); return; } // clear: let it go
+    const rst = roast(t, a);
+    if (a.score >= state.threshold && !insult.insulted) {
+      remember(t, a);
+      if (rst.nitpicks.length) toast(rst); // clear prompt, small mistakes: roast without blocking
+      return;
+    }
     e.preventDefault(); e.stopImmediatePropagation();
-    show(t, a, insult.comeback);
+    show(t, a, insult.comeback, rst);
     remember(t, a);
   }
 

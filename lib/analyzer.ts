@@ -421,3 +421,84 @@ export const BLUEPRINT: Record<TaskType, string> = {
     "Research [TOPIC], scope: [time/place/limits]. Compare by: [criteria]. Sources: [preferred]. Give me: [table / ranked list / one pick] with links.",
   general: "[WHAT you want] for [WHO], in [FORMAT], [LENGTH]. Example of what I mean: [example]. Avoid: [...].",
 };
+
+// ---------- Mad-teacher mode: nitpicks every small mistake ----------
+const TYPOS: Record<string, string> = {
+  dont: "don't", doesnt: "doesn't", dosent: "doesn't", dosnt: "doesn't", didnt: "didn't", cant: "can't", wont: "won't",
+  isnt: "isn't", wasnt: "wasn't", arent: "aren't", im: "I'm", ive: "I've", youre: "you're", thats: "that's", whats: "what's",
+  theyre: "they're", shouldnt: "shouldn't", couldnt: "couldn't", wouldnt: "wouldn't", lets: "let's (if you mean 'let us')",
+  teh: "the", recieve: "receive", definately: "definitely", seperate: "separate", alot: "a lot", untill: "until", wich: "which",
+  becuase: "because", becasue: "because", beacuse: "because", freind: "friend", beleive: "believe", goverment: "government",
+  tommorow: "tomorrow", tomorow: "tomorrow", wierd: "weird", perferc: "perfect", perfrect: "perfect", nonesesnse: "nonsense",
+  nonsence: "nonsense", humore: "humor", buisness: "business", bussiness: "business", bussines: "business", adress: "address",
+  occured: "occurred", accross: "across", begining: "beginning", calender: "calendar", enviroment: "environment",
+  existance: "existence", experiance: "experience", independant: "independent", knowlege: "knowledge", neccessary: "necessary",
+  occassion: "occasion", posible: "possible", recomend: "recommend", reccomend: "recommend", succesful: "successful",
+  thier: "their", truely: "truly", writting: "writing", whitch: "which", promt: "prompt", prompet: "prompt", scrip: "script",
+  vidoe: "video", viedo: "video", improove: "improve", u: "you", ur: "your", pls: "please", plz: "please", thx: "thanks",
+  remebers: "remembers", remeber: "remember", everytime: "every time", agecny: "agency", expirience: "experience",
+  followerd: "followers", devekopers: "developers", oportunities: "opportunities", chanel: "channel", distrubution: "distribution",
+  imprtant: "important", altter: "alter", answerd: "answered", dosen: "doesn't",
+};
+
+export type Nitpick = { kind: string; detail: string };
+
+export function nitpicks(prompt: string): Nitpick[] {
+  const out: Nitpick[] = [];
+  const words = prompt.match(/[A-Za-z']+/g) ?? [];
+  const seen = new Set<string>();
+  for (const w of words) {
+    const fix = TYPOS[w.toLowerCase()];
+    if (fix && !seen.has(w.toLowerCase())) { seen.add(w.toLowerCase()); out.push({ kind: "typo", detail: `"${w}" → "${fix}"` }); }
+  }
+  for (const m of prompt.matchAll(/\b(\w)\1{2,}\w*/g)) out.push({ kind: "typo", detail: `"${m[0]}" (letter stuck on repeat)` });
+  const letters = prompt.replace(/[^A-Za-z]/g, "");
+  if (letters.length > 25 && prompt === prompt.toLowerCase() && /^[a-z]/.test(prompt.trim())) out.push({ kind: "style", detail: "zero capital letters" });
+  if (letters.length > 15 && prompt === prompt.toUpperCase()) out.push({ kind: "style", detail: "ALL CAPS (why are we yelling)" });
+  if (words.length > 25 && !/[.!?,;:]/.test(prompt)) out.push({ kind: "style", detail: `${words.length} words and not one punctuation mark` });
+  if (/\b(\w+) \1\b/i.test(prompt)) out.push({ kind: "typo", detail: `doubled word: "${prompt.match(/\b(\w+) \1\b/i)![0]}"` });
+  if (/\?{3,}|!{3,}/.test(prompt)) out.push({ kind: "style", detail: "punctuation spam" });
+  return out.slice(0, 6);
+}
+
+// Mad teacher with nonsense humor. Roasts the mistake, never the person.
+const ROASTS_TYPO = [
+  "Bro... I counted {n} typo{s}. My grandmother types with oven mitts on and she'd have caught these.",
+  "{n} typo{s}, bro. A goat once walked across my keyboard and produced cleaner English.",
+  "Bro... '{first}'?? I had to call three linguists and a fortune teller to decode that.",
+  "I found {n} typo{s}. I'm not angry. I'm just going to stand in the corner and eat a raw onion about it.",
+  "Bro... '{first}'. Shakespeare just rolled over in his grave, sat up, and asked for a refund.",
+];
+const ROASTS_STYLE = [
+  "Bro... {detail}. Punctuation is free. FREE. Like oxygen. Use it.",
+  "{detail}?! I'm adding this to the list of crimes I'll be reporting to the Ministry of Sentences.",
+  "Bro... {detail}. My pet cactus writes more carefully than this, and it doesn't have hands.",
+];
+const ROASTS_VAGUE = [
+  "Bro... this prompt is so vague, the weather forecast is more specific. And the weather forecast is guessing.",
+  "Bro... I asked for a prompt, you sent me a fortune cookie.",
+  "Bro... if this prompt were a map, it would just say 'Earth'.",
+  "Bro... I've seen more detail on a blank page. And I've seen a lot of blank pages. It's a hobby.",
+  "Bro... you wrote 'make me a {thing}' like I'm a vending machine. Even vending machines need a button number.",
+];
+const ROASTS_GOOD = [
+  "Bro... this is actually good. I hate it. I had a whole roast ready. Fine. Proceed.",
+  "100/100?! Who are you and what did you do with the guy who writes 'make me a video'?",
+];
+
+const fill = (t: string, v: Record<string, string | number>) => t.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ""));
+const pickOne = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
+
+export function roast(prompt: string, a: Analysis): { roast: string; nitpicks: Nitpick[] } {
+  const np = nitpicks(prompt);
+  const typos = np.filter((n) => n.kind === "typo");
+  const style = np.filter((n) => n.kind === "style");
+  const thing = (prompt.match(/make (me )?an? (\w+)/i)?.[2] ?? "thing").toLowerCase();
+  let r: string;
+  if (a.score >= 95 && !np.length) r = pickOne(ROASTS_GOOD);
+  else if (typos.length) r = fill(pickOne(ROASTS_TYPO), { n: typos.length, s: typos.length > 1 ? "s" : "", first: typos[0].detail.split('"')[1] });
+  else if (style.length) r = fill(pickOne(ROASTS_STYLE), { detail: style[0].detail });
+  else if (a.score < 55) r = fill(pickOne(ROASTS_VAGUE), { thing });
+  else r = "Bro... almost. 'Almost' is what people say right before the cake falls on the floor.";
+  return { roast: r, nitpicks: np };
+}

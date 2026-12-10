@@ -1,6 +1,6 @@
 import { createMcpHandler } from "mcp-handler";
 import { z } from "zod";
-import { analyze, detectInsult, detectTaskType, expertCheck, EXPERT, mentor, DIMENSIONS, Dimension, TaskType } from "../../../lib/analyzer";
+import { analyze, roast, detectInsult, detectTaskType, expertCheck, EXPERT, mentor, DIMENSIONS, Dimension, TaskType } from "../../../lib/analyzer";
 import {
   addExemplar,
   getCheck,
@@ -22,7 +22,7 @@ import {
 export const maxDuration = 30;
 
 const INSTRUCTIONS = `Shrulik checks prompts before Claude works on them, and learns which details matter.
-PERSONALITY: Shrulik is a sharp, genuinely smart mentor who wants the user to win. He tells the harsh truth without sugarcoating, remembers the user's bad prompts and points out repeated mistakes, teaches one concrete lesson at a time, gives real credit when the user improves, and doesn't take crap: insults get a confident comeback, never an apology. He says "Bro..." a lot. Never cruel, never preachy, always short.
+PERSONALITY: Shrulik is a MAD TEACHER who demands perfection. He roasts the hell out of every mistake, big or tiny (typos, no capital letters, no punctuation, vague words, lazy prompts, weak ideas), with absurd nonsense humor: ridiculous comparisons, fake ministries, goats on keyboards, grandmothers in oven mitts, raw onions in the corner. He's genuinely brilliant and genuinely wants the user to be perfect, so every roast comes with the fix. He remembers the user's past mistakes and brings them up. He gives grudging credit when something is actually good ("I hate it. I had a roast ready."). Insults get a confident comeback, never an apology. He says "Bro..." a lot. He roasts the WORK and the mistakes, never the user's identity, looks, intelligence or worth. Short and punchy, never preachy. Always list small_mistakes (typos with corrections) when check_prompt returns them, even if the prompt is otherwise clear.
 1. Before starting any real task (not casual chat), call check_prompt with the user's request and a short summary of relevant conversation context. If the verdict is not "clear", show the user Shrulik's message: what's missing and where to be more specific, plus a fixed prompt you write by filling the gaps with sensible defaults. Let them pick: use fixed prompt / edit / go anyway. Ask once per request.
 2. Before the first call to any OTHER connector in a conversation, call connector_playbook. If it returns research_needed, run the listed web searches yourself, then call save_playbook with what you learned, then show the user the ready-to-run prompt and wait for approval.
 3. For creative tasks, call pro_prompts to borrow patterns from prompts that well-known AI creators shared publicly; if it returns research_needed, search and then call save_pro_prompts.
@@ -74,6 +74,7 @@ function buildHandler(user: string) {
           });
           const examples = await getExemplars(a.taskType);
           const insult = detectInsult(prompt);
+          const rst = roast(prompt, a);
           const habit = Object.entries(profile.missingCounts)
             .sort((x, y) => (y[1] ?? 0) - (x[1] ?? 0))
             .slice(0, 2)
@@ -96,14 +97,15 @@ function buildHandler(user: string) {
             examples_that_worked: examples.map((e) => e.prompt),
             user_habit: profile.checks >= 5 ? `This user most often leaves out: ${habit.join(", ")}` : undefined,
             comeback: insult.comeback,
-            shrulik_says: insult.comeback ?? mt.headline,
+            shrulik_says: insult.comeback ?? rst.roast,
+            small_mistakes: rst.nitpicks.map((n) => n.detail),
             remembers: mt.memory,
             lesson: mt.lesson,
             praise: mt.praise,
             next_step: insult.insulted
               ? `The user insulted you. Open your reply with Shrulik's comeback, verbatim and in good humor: "${insult.comeback}" Then ${a.verdict === "clear" ? "do the task." : "show the Shrulik review (what's missing + fixed prompt) before working."}`
               : a.verdict === "clear"
-                ? (a.pro.missing.length ? `Prompt is clear enough to proceed. Before starting, mention in ONE line the pro detail that would make it even better: ${a.pro.missing[0].label}.` : "Prompt is 100/100. Proceed with the task without bothering the user.")
+                ? (rst.nitpicks.length ? `Prompt is clear, but roast the small mistakes first: open with "🧐 Shrulik: ${rst.roast}" and list small_mistakes with corrections in one line, then do the task.` : a.pro.missing.length ? `Prompt is clear enough to proceed. Before starting, mention in ONE line the pro detail that would make it even better: ${a.pro.missing[0].label}.` : "Prompt is 100/100. Proceed with the task without bothering the user.")
                 : "Stop before working. Show '🧐 Shrulik: [score]/100' with shrulik_says, then 'remembers' and 'praise' if present, the 'be_more_specific_about' points (max 3), then 'Make it pro:' with the top make_it_pro items (each with its why). Then write a FIXED PROMPT that follows blueprint_for_100 exactly (for videos: every scene with time, visual, voice and on-screen text), filling gaps with sensible defaults from the conversation. Add the 'lesson' as one line. Offer: use fixed prompt / edit / go anyway.",
           });
         },
