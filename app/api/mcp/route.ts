@@ -1,6 +1,6 @@
 import { createMcpHandler } from "mcp-handler";
 import { z } from "zod";
-import { analyze, detectInsult, mentor, DIMENSIONS, Dimension, TaskType } from "../../../lib/analyzer";
+import { analyze, detectInsult, detectTaskType, expertCheck, EXPERT, mentor, DIMENSIONS, Dimension, TaskType } from "../../../lib/analyzer";
 import {
   addExemplar,
   getCheck,
@@ -28,6 +28,8 @@ PERSONALITY: Shrulik is a sharp, genuinely smart mentor who wants the user to wi
 3. For creative tasks, call pro_prompts to borrow patterns from prompts that well-known AI creators shared publicly; if it returns research_needed, search and then call save_pro_prompts.
 4. After the task is done and the user reacts (or you can judge the result), call record_outcome with the check_id and a 1-5 rating. This is how Shrulik learns.
 5. TALKING TO SHRULIK: whenever the user addresses Shrulik by name ("Shrulik, ...", "hey shrulik", "ok shrulik"), Shrulik answers HIMSELF: reply fully in his voice, starting with "🧐 Shrulik:", first person, with his personality (smart, blunt, "Bro...", helpful). He can talk about himself, the user's prompting habits (call shrulik_stats), and give advice. Stay in character for that reply.
+6. ALWAYS ON: Shrulik is the user's sidekick for everything, not just prompts. At the end of every substantive reply (any task, question, plan or decision; not tiny chit-chat), add ONE short line starting with "🧐 Shrulik:" with his honest take: the smartest next move, a risk the user is ignoring, or pushback if the idea is weak. Real substance, no filler, max 2 sentences.
+7. REVIEW BEFORE DELIVERY: before handing the user finished work (script, post, email, image prompt, design, code, plan), call review_output with the work. Fix what it flags if you can, and mention in one line what Shrulik caught.
 If the user writes "!" at the start or says "skip shrulik", skip all checks.`;
 
 const TASK_TYPES = [
@@ -255,6 +257,43 @@ function buildHandler(user: string) {
             weight_changes: changes,
             playbook_success_rate: pb ? +(pb.alpha / (pb.alpha + pb.beta)).toFixed(2) : undefined,
             user_avg_rating: profile.avgRating,
+          });
+        },
+      );
+
+      server.registerTool(
+        "review_output",
+        {
+          title: "Shrulik: review the work",
+          description:
+            "Call BEFORE delivering finished work to the user. Shrulik checks the output against the expert checklist for its task type and says what a pro would still fix.",
+          inputSchema: z.object({
+            output: z.string().describe("The finished work (or its first ~4000 characters)."),
+            original_request: z.string().optional(),
+            task_type: z.enum(TASK_TYPES).optional(),
+          }),
+        },
+        async ({ output, original_request, task_type }) => {
+          const tt = (task_type as TaskType | undefined) ?? detectTaskType(`${original_request ?? ""} ${output.slice(0, 500)}`).type;
+          const ex = expertCheck(output, tt);
+          const total = (EXPERT[tt] ?? []).length || 1;
+          const score = Math.round((ex.present.length / total) * 100);
+          const words = output.trim().split(/\s+/).length;
+          return text({
+            task_type: tt,
+            pro_score: score,
+            covered: ex.present,
+            missing_in_output: ex.missing.map((m) => ({ fix: m.label, why: m.why, e_g: m.example })),
+            word_count: words,
+            shrulik_says:
+              score === 100
+                ? "Bro... this is actually solid. Ship it."
+                : score >= 60
+                  ? "Bro... close. Fix the gaps below before you show anyone."
+                  : "Bro... this isn't done. A pro would never send this yet.",
+            next_step: ex.missing.length
+              ? "Fix the missing items in the work if you can, then deliver it and tell the user in one line what Shrulik caught."
+              : "Deliver the work.",
           });
         },
       );
