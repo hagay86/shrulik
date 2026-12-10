@@ -96,7 +96,7 @@
   };
   var REQUIRED = {
     video_script: ["goal", "platform", "length", "audience", "tone", "source"],
-    image_visual: ["goal", "format", "tone", "tool", "platform"],
+    image_visual: ["goal", "format", "tone", "platform"],
     app_code: ["goal", "tool", "constraints", "success"],
     message_email: ["goal", "audience", "tone", "success"],
     research: ["goal", "format", "constraints"],
@@ -190,9 +190,25 @@ ${context}`;
     if (wordCount < 6) score -= 15;
     else if (wordCount < 12) score -= 5;
     if (context.trim().length > 200) score += 5;
-    score = Math.max(0, Math.min(100, Math.round(score)));
+    const basicScore = Math.max(0, Math.min(100, Math.round(score)));
+    const ex = expertCheck(text, taskType);
+    const exTotal = (EXPERT[taskType] ?? []).length || 1;
+    const proScore = ex.present.length / exTotal * 100;
+    score = Math.round(basicScore * 0.6 + proScore * 0.4);
+    score = Math.max(0, Math.min(100, score));
     const verdict = score >= 85 ? "clear" : score >= 55 ? "needs_details" : "too_vague";
-    return { taskType, score, verdict, present, missing, vagueWords, wordCount };
+    return {
+      taskType,
+      score,
+      verdict,
+      present,
+      missing,
+      vagueWords,
+      wordCount,
+      basicScore,
+      pro: { present: ex.present, missing: ex.missing.map(({ label, why, example }) => ({ label, why, example })) },
+      blueprint: BLUEPRINT[taskType]
+    };
   }
   var LESSONS = {
     goal: "Start with the deliverable. 'Write a 60-second script', not 'help me with a video'.",
@@ -209,7 +225,10 @@ ${context}`;
   var ordinal = (n) => n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`;
   function mentor(a, history) {
     const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
-    const headline = a.score < 30 ? pick([
+    const headline = a.basicScore >= 80 && a.pro.missing.length ? pick([
+      "Bro... the basics are there. Now make it pro, or you'll get a generic result.",
+      "Good start, bro. But 'good' isn't what you want. Here's what a pro would add."
+    ]) : a.score < 30 ? pick([
       "Bro... this is a wish, not a prompt. Claude can't read your mind, and neither can I.",
       "Bro... you're about to waste three messages fixing this. Fix it now and save us both the time.",
       "Bro... be honest. If you sent this to a human freelancer, what would they ask you first?"
@@ -240,6 +259,80 @@ ${context}`;
     }
     return out;
   }
+  var EXPERT = {
+    video_script: [
+      { key: "scenes", label: "Scene-by-scene breakdown", why: "Claude can only nail the video if every scene is spelled out. Otherwise it invents the flow.", example: "Scene 1 (0-3s): hook, close-up... Scene 2 (3-10s): problem...", patterns: [/\bscenes?\s*\d|scene[- ]by[- ]scene|\bshot list\b|\(\d+\s*-\s*\d+\s*s(ec)?\)|\b\d+\s*scenes\b/i] },
+      { key: "visuals", label: "What we SEE in each scene", why: "A script without visuals is just a voiceover. Say the shots, angles, b-roll.", example: "close-up of my face, then screen recording of the app, b-roll of a street", patterns: [/\b(close[- ]?up|wide shot|b[- ]?roll|camera|angle|zoom|pan|cut to|screen recording|footage|shot of|we see|visuals?)\b/i] },
+      { key: "hook", label: "The hook (first 3 seconds)", why: "On social, the first 3 seconds decide if anyone watches the rest.", example: "Open with: 'This is the last video you'll ever need about X'", patterns: [/\bhook\b|first (2|3|three|two) seconds|opening line|open with/i] },
+      { key: "onscreen", label: "On-screen text / captions", why: "Most people watch muted. Tell Claude what text appears on screen.", example: "Big caption: '6 WAYS TO MAKE MONEY ONLINE'", patterns: [/\bon[- ]screen text|captions?|subtitles?|text overlay|title card\b/i] },
+      { key: "cta", label: "Call to action", why: "A video without a CTA is entertainment, not marketing.", example: "end with 'comment which one you're picking'", patterns: [/\bcta\b|call to action|end with|comment|subscribe|follow|download|link in bio|sign up/i] }
+    ],
+    image_visual: [
+      { key: "subject", label: "Exact subject & action", why: "Say exactly who/what is in the frame and what they're doing.", example: "a 30-year-old man in a black hoodie holding a glowing necklace", patterns: [/\b(holding|held by|wearing|standing|sitting|looking|walking|featuring|of an? (\w+ )?(man|woman|person|girl|boy|product|bottle|phone|necklace|shoe|car|dog|cat))\b/i] },
+      { key: "style", label: "Visual style / medium", why: "'Photo' vs '3D render' vs 'anime' changes everything.", example: "photorealistic product photo, 35mm film look", patterns: [/\b(photorealistic|realistic|3d|render|illustration|anime|cartoon|cinematic|film|watercolor|minimal|editorial|studio photo|35mm)\b/i] },
+      { key: "camera", label: "Camera & composition", why: "Angle and framing decide whether it looks pro or amateur.", example: "low angle, centered, shallow depth of field, 50mm", patterns: [/\b(angle|close[- ]?up|wide|top[- ]down|overhead|centered|rule of thirds|depth of field|bokeh|\d{2,3}mm|framing)\b/i] },
+      { key: "lighting", label: "Lighting & mood", why: "Lighting is 80% of how an image feels.", example: "soft golden-hour light, dark moody background", patterns: [/\b(light|lighting|golden hour|neon|sunset|studio light|backlit|shadows?|moody|bright|dark)\b/i] },
+      { key: "colors", label: "Colors / palette", why: "Without colors you get random ones, not your brand.", example: "black and orange palette", patterns: [/\b(colou?rs?|palette|black|white|red|blue|green|orange|purple|pink|gold|pastel|monochrome)\b/i] }
+    ],
+    app_code: [
+      { key: "stack", label: "Tech stack", why: "Name the language/framework or Claude picks one you don't use.", example: "Next.js + TypeScript, deployed on Vercel", patterns: [/\b(next\.?js|react|vue|swift|swiftui|kotlin|python|node|typescript|javascript|flutter|django|supabase|firebase|tailwind)\b/i] },
+      { key: "features", label: "Exact features list", why: "List every feature. Anything unlisted won't exist.", example: "1) sign up 2) step counter 3) blackjack table unlocked at 5,000 steps", patterns: [/\b(features?|1\)|1\.|- |screens?:|user can|users can)\b/i] },
+      { key: "io", label: "Inputs \u2192 outputs / example", why: "One concrete example of input and expected output removes most bugs.", example: "input: 'make me a video' \u2192 output: score 15 + missing fields", patterns: [/\b(input|output|returns?|example|e\.g\.|→|->|expected)\b/i] },
+      { key: "edge", label: "Edge cases & errors", why: "Say what happens when things go wrong, or Claude ignores it.", example: "if the user has no steps today, show 0, don't crash", patterns: [/\b(edge case|error|fails?|if .* (empty|missing|null)|validation|handle)\b/i] }
+    ],
+    message_email: [
+      { key: "relationship", label: "Who they are to you", why: "Cold lead, client or friend = totally different message.", example: "a cold lead, marketing manager at an ad-tech company", patterns: [/\b(cold|client|customer|boss|friend|lead|manager|ceo|recruiter|colleague|partner)\b/i] },
+      { key: "ask", label: "The ONE thing you want them to do", why: "One clear ask gets answers. Three asks get ignored.", example: "book a 15-minute call this week", patterns: [/\b(book|reply|call|meeting|schedule|pay|sign|approve|confirm|ask (him|her|them) to)\b/i] },
+      { key: "length", label: "Length", why: "Short messages get read. Say how short.", example: "under 80 words, 3 short paragraphs", patterns: [/\b\d+\s*(words?|lines?|sentences?|paragraphs?)\b|\bshort\b/i] },
+      { key: "subject", label: "Subject line / opener", why: "The first line decides if it's opened.", example: "subject: 'Quick question about your ad revenue'", patterns: [/\bsubject( line)?|opener|first line\b/i] }
+    ],
+    marketing_ad: [
+      { key: "offer", label: "The offer", why: "What exactly are they getting, and why now?", example: "free 7-day trial, 20% off this week", patterns: [/\b(offer|discount|% off|free|trial|deal|bonus|price)\b/i] },
+      { key: "hook", label: "Hook", why: "The first line or first second has to stop the scroll.", example: "'Stop scrolling: this app pays you to walk'", patterns: [/\bhook|headline|first line|stop (the )?scroll/i] },
+      { key: "pain", label: "Pain point / desire", why: "Ads sell the problem solved, not the features.", example: "people who feel guilty about 5 hours of screen time", patterns: [/\b(pain|problem|struggle|frustrat|tired of|want to|wish|desire)\b/i] },
+      { key: "cta", label: "Call to action", why: "Tell them exactly what to click.", example: "'Download free on the App Store'", patterns: [/\bcta\b|call to action|download|sign up|shop now|book|link in bio|click/i] }
+    ],
+    design_ui: [
+      { key: "screens", label: "Which screens / sections", why: "List every screen or section, or you'll get half a design.", example: "home, swipe screen, match screen, profile", patterns: [/\b(screens?|sections?|pages?|hero|header|footer|navbar|onboarding|dashboard)\b/i] },
+      { key: "brand", label: "Brand colors & fonts", why: "Without them you get a generic template look.", example: "black + neon green, font: Inter", patterns: [/\b(colou?rs?|palette|font|typeface|brand|#[0-9a-f]{3,6})\b/i] },
+      { key: "reference", label: "A reference you like", why: "One reference beats ten adjectives.", example: "feel like Tinder meets Instagram", patterns: [/\b(like|similar to|inspired by|reference|vibe of|in the style of)\b/i] },
+      { key: "device", label: "Device / size", why: "Mobile and desktop layouts are different designs.", example: "iPhone 15, 393\xD7852", patterns: [/\b(mobile|iphone|android|desktop|tablet|ipad|responsive|\d{3,4}\s*[x×]\s*\d{3,4})\b/i] }
+    ],
+    document: [
+      { key: "outline", label: "Sections / outline", why: "Give the skeleton and Claude fills it well. No skeleton, random structure.", example: "1) problem 2) solution 3) pricing 4) next steps", patterns: [/\b(sections?|outline|structure|1\)|1\.|chapters?|headings?)\b/i] },
+      { key: "keypoints", label: "Key points that must be in it", why: "Claude can't include facts it doesn't have.", example: "mention: 2 years running Gunner X Media, ad-tech clients", patterns: [/\b(include|mention|must have|key points?|cover)\b/i] },
+      { key: "action", label: "What the reader should do after", why: "Every document should push the reader to a next step.", example: "hire me / approve the budget", patterns: [/\b(so that|reader should|goal is|to convince|to get|call to action|next steps?)\b/i] }
+    ],
+    research: [
+      { key: "scope", label: "Scope & timeframe", why: "'Research X' with no scope gives you a shallow overview.", example: "only 2026, only Israel, only apps under $10/month", patterns: [/\b(20\d\d|last (year|month|week)|only|in (israel|the us|europe)|under \$?\d+)\b/i] },
+      { key: "criteria", label: "Comparison criteria", why: "Say what to compare on, or Claude picks random criteria.", example: "compare by price, free tier, API, reviews", patterns: [/\b(compare|by price|criteria|pros and cons|versus|vs\.?)\b/i] },
+      { key: "output", label: "How you want the answer", why: "Table, ranked list, or one recommendation?", example: "a table + your top pick", patterns: [/\b(table|ranked|top \d+|list|recommend|summary|bullet)\b/i] }
+    ],
+    general: [
+      { key: "example", label: "An example of what you want", why: "One example is worth a paragraph of explanation.", example: "something like: ...", patterns: [/\b(e\.g\.|for example|like this|example)\b/i] }
+    ]
+  };
+  function expertCheck(text, taskType) {
+    const items = EXPERT[taskType] ?? [];
+    const present = [];
+    const missing = [];
+    for (const it of items) {
+      if (it.patterns.some((re) => re.test(text))) present.push(it.key);
+      else missing.push(it);
+    }
+    return { present, missing };
+  }
+  var BLUEPRINT = {
+    video_script: "Write a [LENGTH] [PLATFORM + FORMAT] script for [WHO APPEARS / avatar] about [TOPIC], for [AUDIENCE], tone: [TONE], based on [SOURCE].\nHOOK (0-3s): [exact opening line + visual]\nSCENE 1 ([time]): VISUAL: [shot] | VOICE: [what's said] | ON-SCREEN TEXT: [text]\nSCENE 2 ([time]): ...\nCTA (last 3s): [exact ask]",
+    image_visual: "[STYLE] image of [SUBJECT doing ACTION], [SETTING]. Camera: [angle, lens, framing]. Lighting: [light + mood]. Colors: [palette]. Aspect ratio [ratio] for [PLATFORM]. Avoid: [what you don't want].",
+    app_code: "Build [WHAT] in [STACK] for [WHO]. Features: 1) ... 2) ... 3) .... Example: input [X] \u2192 output [Y]. Edge cases: [...]. Done when: [success test]. Deploy to [WHERE].",
+    message_email: "Write a [LENGTH] [email/DM] to [WHO + relationship] to get them to [ONE ASK]. Context: [facts]. Tone: [TONE]. Subject/opener: [idea]. End with: [exact CTA].",
+    marketing_ad: "Write a [PLATFORM] ad for [PRODUCT] aimed at [AUDIENCE] who [PAIN]. Offer: [OFFER]. Hook: [first line]. Tone: [TONE]. Length: [LENGTH]. CTA: [exact action].",
+    design_ui: "Design [SCREENS/SECTIONS] for [PRODUCT] on [DEVICE], for [AUDIENCE]. Brand: [colors, fonts]. Feel like [REFERENCE]. Must include: [elements].",
+    document: "Write a [LENGTH] [DOC TYPE] for [READER] so that they [ACTION]. Sections: 1) ... 2) .... Must include: [key facts]. Tone: [TONE]. Format: [FORMAT].",
+    research: "Research [TOPIC], scope: [time/place/limits]. Compare by: [criteria]. Sources: [preferred]. Give me: [table / ranked list / one pick] with links.",
+    general: "[WHAT you want] for [WHO], in [FORMAT], [LENGTH]. Example of what I mean: [example]. Avoid: [...]."
+  };
 
   // ../../../tmp/entry.ts
   globalThis.ShrulikCore = { analyze, detectInsult, mentor, DEFAULT_WEIGHTS, DIMENSIONS, REQUIRED };

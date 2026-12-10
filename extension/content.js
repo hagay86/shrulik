@@ -61,7 +61,7 @@
 
   function fixRequest(original, a) {
     const asks = a.missing.slice(0, 4).map((m) => `- ${m.label}: ${m.question} (e.g. ${m.example})`).join("\n");
-    return `🧐 Shrulik review first. Before doing anything, rewrite my request below into a fully specific prompt. Fill these gaps with sensible defaults from our conversation, and mark each assumption:\n${asks}\nShow me ONLY the improved prompt and ask "Use this / Edit / Go anyway". Don't start the task until I answer.\n\nMy request: ${original}`;
+    return `🧐 Shrulik review first. Before doing anything, rewrite my request below into a fully specific prompt. Fill these gaps with sensible defaults from our conversation, and mark each assumption:\n${asks}\nAlso add these pro-level details:\n${a.pro.missing.map((m) => `- ${m.label} (e.g. ${m.example})`).join("\n")}\nFollow this structure exactly:\n${a.blueprint}\nShow me ONLY the improved prompt and ask "Use this / Edit / Go anyway". Don't start the task until I answer.\n\nMy request: ${original}`;
   }
 
   const esc = (x) => x.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
@@ -83,6 +83,8 @@
       ${mt.memory ? `<div class="shrulik-memory">🧠 ${esc(mt.memory)}</div>` : ""}
       ${a.missing.length ? `<div class="shrulik-sub">Be more specific about:</div>` : ""}
       <ul>${a.missing.slice(0, 4).map((m) => `<li><b>${m.label}</b>: ${m.question}<br><span>e.g. ${m.example}</span></li>`).join("")}</ul>
+      ${a.pro.missing.length ? `<div class="shrulik-sub">Make it pro:</div>
+      <ul class="shrulik-pro">${a.pro.missing.slice(0, 3).map((m) => `<li><b>${m.label}</b>: ${m.why}<br><span>e.g. ${esc(m.example)}</span></li>`).join("")}</ul>` : ""}
       ${a.vagueWords.length ? `<div class="shrulik-vague">Vague words: ${a.vagueWords.map((w) => `<code>${w}</code>`).join(" ")}</div>` : ""}
       <div class="shrulik-btns">
         <button class="shrulik-fix">✨ Let Claude fix it</button>

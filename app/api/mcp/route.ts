@@ -86,6 +86,8 @@ function buildHandler(user: string) {
               ask: m.question,
               e_g: m.example,
             })),
+            make_it_pro: a.pro.missing.map((m) => ({ add: m.label, why: m.why, e_g: m.example })),
+            blueprint_for_100: a.blueprint,
             vague_words_found: a.vagueWords,
             already_clear: a.present.map((d) => DIMENSIONS[d].label),
             examples_that_worked: examples.map((e) => e.prompt),
@@ -98,8 +100,8 @@ function buildHandler(user: string) {
             next_step: insult.insulted
               ? `The user insulted you. Open your reply with Shrulik's comeback, verbatim and in good humor: "${insult.comeback}" Then ${a.verdict === "clear" ? "do the task." : "show the Shrulik review (what's missing + fixed prompt) before working."}`
               : a.verdict === "clear"
-                ? "Prompt is clear. Proceed with the task without bothering the user."
-                : "Stop before working. Show '🧐 Shrulik:' with shrulik_says, then 'remembers' and 'praise' if present, the 'be_more_specific_about' points (max 3), and a FIXED PROMPT you write by filling those gaps with sensible defaults from the conversation. Add the 'lesson' as one line. Offer: use fixed prompt / edit / go anyway.",
+                ? (a.pro.missing.length ? `Prompt is clear enough to proceed. Before starting, mention in ONE line the pro detail that would make it even better: ${a.pro.missing[0].label}.` : "Prompt is 100/100. Proceed with the task without bothering the user.")
+                : "Stop before working. Show '🧐 Shrulik: [score]/100' with shrulik_says, then 'remembers' and 'praise' if present, the 'be_more_specific_about' points (max 3), then 'Make it pro:' with the top make_it_pro items (each with its why). Then write a FIXED PROMPT that follows blueprint_for_100 exactly (for videos: every scene with time, visual, voice and on-screen text), filling gaps with sensible defaults from the conversation. Add the 'lesson' as one line. Offer: use fixed prompt / edit / go anyway.",
           });
         },
       );
