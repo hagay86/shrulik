@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Shrulik – prompt checker for Claude",
+  "version": "0.1.0",
+  "description": "Stops vague prompts on claude.ai before they're sent, tells you where to be more specific, and learns from your choices.",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["https://claude.ai/*"],
+      "js": ["analyzer.js", "content.js"],
+      "css": ["styles.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": { "default_popup": "popup.html", "default_title": "Shrulik" }
+}
