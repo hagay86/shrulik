@@ -1,4 +1,6 @@
 import { createMcpHandler } from "mcp-handler";
+import { isClerkAuthInfo, withClerkMcpAuth } from "@clerk/mcp-tools/next";
+import { AUTH_ENABLED, mcpAuthOptions } from "../../../lib/mcp-auth";
 import { z } from "zod";
 import { analyze, roast, detectInsult, detectTaskType, expertCheck, EXPERT, mentor, DIMENSIONS, Dimension, TaskType } from "../../../lib/analyzer";
 import {
@@ -344,10 +346,21 @@ function buildHandler(user: string) {
   );
 }
 
-async function handle(req: Request) {
+const clean = (u: string) => u.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 60) || "default";
+
+// Legacy mode (before Clerk keys are set): user comes from ?user=
+async function legacy(req: Request) {
   const url = new URL(req.url);
-  const user = (url.searchParams.get("user") || "default").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) || "default";
-  return buildHandler(user)(req);
+  return buildHandler(clean(url.searchParams.get("user") || "default"))(req);
 }
+
+// Signed-in mode: each person's Shrulik memory is keyed by their Clerk user ID.
+const authed = withClerkMcpAuth(async (req: Request) => {
+  const info = (req as unknown as { auth?: Parameters<typeof isClerkAuthInfo>[0] }).auth;
+  if (!isClerkAuthInfo(info)) return new Response("Unauthorized", { status: 401 });
+  return buildHandler(clean(info.extra.userId))(req);
+}, mcpAuthOptions);
+
+const handle = (req: Request) => (AUTH_ENABLED ? authed(req) : legacy(req));
 
 export { handle as GET, handle as POST, handle as DELETE };
