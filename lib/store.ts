@@ -5,7 +5,8 @@ import { promises as fs } from "fs";
 import path from "path";
 
 const useBlob = !!process.env.BLOB_READ_WRITE_TOKEN;
-const LOCAL_DIR = path.join(process.cwd(), ".data");
+// On Vercel without a Blob store, only /tmp is writable (temporary memory).
+const LOCAL_DIR = process.env.VERCEL ? "/tmp/shrulik-data" : path.join(process.cwd(), ".data");
 
 function safe(key: string) {
   return key.replace(/[^a-zA-Z0-9/_\-.]/g, "_");
